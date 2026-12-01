@@ -102,6 +102,7 @@ const fmtDate = (s) =>
         <section class="card">
           <h3>Blotters</h3>
           <CaseMap v-if="mapped.length" :incidents="mapped" />
+          <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -120,7 +121,7 @@ const fmtDate = (s) =>
                 <td class="mono">{{ b.dateCommitted || '—' }}</td>
                 <td class="mono">{{ b.blotterno || '—' }}</td>
                 <td><span class="role" :class="b.role">{{ roleLabel(b.role) }}</span></td>
-                <td>{{ b.offenses.join('; ') || '—' }}</td>
+                <td class="offense">{{ b.offenses.join('; ') || '—' }}</td>
                 <td>{{ b.barangay || '—' }}</td>
                 <td class="muted">{{ b.status || '—' }}</td>
                 <td class="mono">{{ b.age ?? '—' }}</td>
@@ -131,6 +132,7 @@ const fmtDate = (s) =>
               </tr>
             </tbody>
           </table>
+          </div>
         </section>
 
         <div class="side">
@@ -279,11 +281,17 @@ const fmtDate = (s) =>
   min-width: 0;
 }
 
+/* Eight columns don't always fit the left column: scroll inside the card
+   instead of spilling out of it. */
+.table-wrap {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
-  margin-top: 12px;
 }
 
 th {
@@ -295,7 +303,11 @@ th {
   color: var(--text-muted);
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
-  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+td.offense {
+  min-width: 180px;
 }
 
 td {

@@ -30,3 +30,6 @@ dist-ssr
 
 # Data files — contain real PNP victim/suspect data, never commit
 *.xlsx
+
+# App screenshots show real names from blotters; kept local for the thesis only
+docs/screenshots/

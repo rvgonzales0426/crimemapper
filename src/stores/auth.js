@@ -87,6 +87,8 @@ export const useAuthStore = defineStore('auth', () => {
           }
           const changed = (session?.user?.id ?? null) !== (user.value?.id ?? null)
           user.value = session?.user ?? null
+          // signIn/signUp load the profile themselves; loading here too fetched it twice.
+          if (authAction) return
           // Don't await Supabase calls inside this callback (supabase-js can deadlock).
           if (changed) setTimeout(loadProfile, 0)
         })
@@ -95,31 +97,44 @@ export const useAuthStore = defineStore('auth', () => {
     return initPromise
   }
 
+  // True while signIn/signUp run, so the auth listener leaves the profile to them.
+  let authAction = false
+
   async function signIn(email, password) {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) throw error
-    user.value = data.user
-    await loadProfile()
+    authAction = true
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) throw error
+      user.value = data.user
+      await loadProfile()
+    } finally {
+      authAction = false
+    }
   }
 
   // Self-service access request: creates the account with no role. An admin
   // assigns one on the Admin page.
   async function signUp(email, password, fullName) {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { full_name: fullName },
-        emailRedirectTo: `${window.location.origin}/login`,
-      },
-    })
-    if (error) throw error
-    // With email confirmation on, there is no session until the link is clicked.
-    if (data.session) {
-      user.value = data.user
-      await loadProfile()
+    authAction = true
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: fullName },
+          emailRedirectTo: `${window.location.origin}/login`,
+        },
+      })
+      if (error) throw error
+      // With email confirmation on, there is no session until the link is clicked.
+      if (data.session) {
+        user.value = data.user
+        await loadProfile()
+      }
+      return { needsConfirmation: !data.session }
+    } finally {
+      authAction = false
     }
-    return { needsConfirmation: !data.session }
   }
 
   async function signOut() {

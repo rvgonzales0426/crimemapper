@@ -98,6 +98,8 @@ scripts/            # Server-side only (service key from .env), like ingest.js
   build-persons.js  # Parse suspect_raw/victim_raw into the persons index (incremental; ingest.js runs it)
   embed-incidents.js # Drive the embed-incidents Edge Function until every narrative is embedded (ingest.js runs it)
   lib/persons.js    # Pure parser: splitTopLevel, parsePersons, normalizeName, isPlaceholder
+docs/
+  perf-timer.js     # Browser-console response-time timer (perf.task / results / csv) used for the thesis's Table 7
 supabase/
   config.toml       # Minimal CLI config (verify_jwt for both functions)
   migrations/       # See Migrations
@@ -178,7 +180,7 @@ State: `settings` `{ sd (hotspot cut-off = mean + sd·SD of KDE cell densities; 
 
 ### `useAuthStore` — [src/stores/auth.js](src/stores/auth.js)
 
-State: `user` (Supabase auth user), `profile` (`{ id, email, fullName, rank, badgeNo, active, role: { id, name, pages } | null }`), `profileError`. Computed: `pages` (the role's pages only if the profile is active and has a role, else `[]`), `hasAccess`, `isAdmin` (= has `/admin`), `homePath`, `displayName`, `initials`; `canAccess(path)`. Actions: `init()` (once; restores the session, loads the profile, subscribes to `onAuthStateChange`: `SIGNED_OUT` does a full reload to `/login` so no store keeps another user's data; profile reloads are deferred with `setTimeout` because awaiting Supabase inside that callback can deadlock), `loadProfile()`, `signIn`, `signUp(email, password, fullName)` (self-service "Request access"; returns `{ needsConfirmation }`), `signOut`. Role changes reach a user on their next page load (or "Check again" on `/pending`); RLS applies them immediately server-side.
+State: `user` (Supabase auth user), `profile` (`{ id, email, fullName, rank, badgeNo, active, role: { id, name, pages } | null }`), `profileError`. Computed: `pages` (the role's pages only if the profile is active and has a role, else `[]`), `hasAccess`, `isAdmin` (= has `/admin`), `homePath`, `displayName`, `initials`; `canAccess(path)`. Actions: `init()` (once; restores the session, loads the profile, subscribes to `onAuthStateChange`: `SIGNED_OUT` does a full reload to `/login` so no store keeps another user's data; profile reloads are deferred with `setTimeout` because awaiting Supabase inside that callback can deadlock), `loadProfile()`, `signIn`, `signUp(email, password, fullName)` (both load the profile themselves; an `authAction` flag stops the auth listener fetching it a second time) (self-service "Request access"; returns `{ needsConfirmation }`), `signOut`. Role changes reach a user on their next page load (or "Check again" on `/pending`); RLS applies them immediately server-side.
 
 ### `useAdminStore` — [src/stores/admin.js](src/stores/admin.js)
 
