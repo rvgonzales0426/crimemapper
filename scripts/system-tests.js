@@ -292,11 +292,16 @@ async function run() {
     const ps = parsePersons('ANA REYES (25/Female/Injured (minor, treated)/Filipino/Vendor), PEDRO SANTOS (40/Male/Unharmed/Filipino/Farmer)')
     return { pass: ps.length === 2 && ps[1].name === 'PEDRO SANTOS', actual: `${ps.length} persons: ${ps.map((p) => p.name).join('; ')}` }
   })
-  await test('PR-03', 'Persons', 'Placeholders (UNIDENTIFIED, JOHN DOE) are never linked', 'flagged as placeholder', async () => {
+  await test('PR-03', 'Persons', 'Placeholders (UNIDENTIFIED, JOHN DOE, NAME WITHHELD) are never linked', 'flagged as placeholder', async () => {
     const a = isPlaceholder(normalizeName('UNIDENTIFIED').norm)
     const b = isPlaceholder(normalizeName('JOHN DOE').norm)
+    const w = isPlaceholder(normalizeName('NAME WITH HELD').norm) && isPlaceholder(normalizeName('TRUE NAME WITHHELD').norm)
     const c = isPlaceholder(normalizeName('JUAN DELA CRUZ').norm)
-    return { pass: a && b && !c, actual: `UNIDENTIFIED ${a}, JOHN DOE ${b}, JUAN DELA CRUZ ${c}` }
+    return { pass: a && b && w && !c, actual: `UNIDENTIFIED ${a}, JOHN DOE ${b}, NAME WITHHELD ${w}, JUAN DELA CRUZ ${c}` }
+  })
+  await test('PR-09', 'Persons', 'No withheld-name mention is linked to a person', '0 linked', async () => {
+    const { data } = await admin.from('incident_persons').select('person_id').or('name_norm.ilike.%WITHHELD%,name_norm.ilike.%WITH HELD%').not('person_id', 'is', null)
+    return { pass: data.length === 0, actual: `${data.length} linked` }
   })
   const repeat = must(await inv.rpc('persons_search', { p_query: null, p_role: null, p_min_blotters: 2, p_limit: 50 }))
   await test('PR-04', 'Persons', 'Repeat-only filter returns only people on 2+ blotters', 'all >= 2', async () => {

@@ -19,7 +19,7 @@
 import 'dotenv/config'
 import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { parsePersons, similarPairs } from './lib/persons.js'
+import { isPlaceholder, parsePersons, similarPairs } from './lib/persons.js'
 
 const ROLES = ['suspect', 'victim']
 const BIRTH_YEAR_SLACK = 3 // ages in blotters are often off by a year or two
@@ -55,6 +55,25 @@ export async function buildPersons(supabase, { dryRun = false, log = console.log
       .order('id')
   )
   const persons = await fetchAll(() => supabase.from('persons').select('id, name_norm, suffix, sex').order('id'))
+
+  // --- Mentions the current rules call placeholders (e.g. after "NAME WITHHELD"
+  // was added) are flagged and unlinked in place; the rest of their blotter's
+  // mentions, and investigators' decisions, are untouched. Their now-empty
+  // persons are removed with the other orphans below.
+  const reflag = mentions.filter((m) => !m.placeholder && m.name_norm && isPlaceholder(m.name_norm))
+  if (reflag.length) {
+    log(`persons: ${reflag.length} mentions are placeholders under the current rules; unlinking them`)
+    if (!dryRun) {
+      await inBatches(reflag.map((m) => m.id), BATCH, async (ids) => {
+        const { error } = await supabase.from('incident_persons').update({ placeholder: true, person_id: null }).in('id', ids)
+        if (error) throw error
+      })
+    }
+    for (const m of reflag) {
+      m.placeholder = true
+      m.person_id = null
+    }
+  }
 
   // --- Which (incident, role) groups need (re)parsing? ---
   const groups = new Map() // `${incident}|${role}` -> { hash, rows }

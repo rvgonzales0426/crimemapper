@@ -47,7 +47,7 @@ src/
     IncidentPersons.vue # Incident detail panel section: parsed suspects/victims, linked to Persons
     SimilarIncidents.vue # Incident detail panel section: nearest narratives (similar_incidents RPC)
     PersonMatchCard.vue # A suggested same-person pair with evidence + Same person / Not the same
-    AssistantPanel.vue  # "Ask AI" chat (case-assistant Edge Function); P-tokens and [blotter] cites render as links
+    AssistantPanel.vue  # "Ask AI" chat (case-assistant Edge Function); P-tokens and [blotter] cites render as links, **bold** as <strong> (no v-html)
     KnoxPanel.vue       # Map overlay: Knox settings, one-line finding, ratio table (significant cells tinted)
     PatrolPanel.vue     # Map overlay: patrol-zone settings + ranked zone list (click -> `focus`)
     charts/             # Hand-built SVG/CSS charts (no chart library), all with hover/focus tooltips
@@ -97,9 +97,13 @@ scripts/            # Server-side only (service key from .env), like ingest.js
   create-user.js    # Create/update a user and set their role; bootstraps the first admin
   build-persons.js  # Parse suspect_raw/victim_raw into the persons index (incremental; ingest.js runs it)
   embed-incidents.js # Drive the embed-incidents Edge Function until every narrative is embedded (ingest.js runs it)
+  system-tests.js   # Automated functional + RLS tests against the live project (temporary accounts) -> docs/evidence/system-tests-*.md/.csv
+  ai-eval.js        # case-assistant accuracy evaluation (23 DB-referenced questions; --dry-run, --rescore <json>) -> docs/evidence/ai-eval-*
   lib/persons.js    # Pure parser: splitTopLevel, parsePersons, normalizeName, isPlaceholder
 docs/
   perf-timer.js     # Browser-console response-time timer (perf.task / results / csv) used for the thesis's Table 7
+  evidence/         # Thesis evidence: test logs, AI evaluation, test environment, model + phase dates (README.md indexes it)
+  screenshots/      # App screenshots for Chapter 4; gitignored (they show real names from blotters)
 supabase/
   config.toml       # Minimal CLI config (verify_jwt for both functions)
   migrations/       # See Migrations
@@ -267,12 +271,12 @@ Data is loaded by [ingest.js](ingest.js) from the `crime_data/` folder; after in
 
 ## Persons index & AI
 
-**Persons** ([scripts/lib/persons.js](scripts/lib/persons.js), [scripts/build-persons.js](scripts/build-persons.js)): suspect_raw / victim_raw follow `NAME (age/sex/status/nationality/occupation)`, comma-separated, with parentheses possible inside the status — the parser splits only at top level. The build is incremental (md5 per incident + role); it never touches unchanged records, so investigators' merges/splits survive re-runs. Each build also recomputes `person_pairs` (all-pairs trigram similarity in JS, ~1 s for ~2,800 people). Automatic linking only on identical normalised name + suffix, compatible sex, and estimated birth year within ±3; placeholders (UNIDENTIFIED, JOHN DOE…) are never linked; everything fuzzier is a **suggestion** an investigator confirms or rejects. Wording rule everywhere: "named as suspect", never "offender"; no demographic scoring or prediction.
+**Persons** ([scripts/lib/persons.js](scripts/lib/persons.js), [scripts/build-persons.js](scripts/build-persons.js)): suspect_raw / victim_raw follow `NAME (age/sex/status/nationality/occupation)`, comma-separated, with parentheses possible inside the status — the parser splits only at top level. The build is incremental (md5 per incident + role); it never touches unchanged records, so investigators' merges/splits survive re-runs. Each build also recomputes `person_pairs` (all-pairs trigram similarity in JS, ~1 s for ~2,800 people). Automatic linking only on identical normalised name + suffix, compatible sex, and estimated birth year within ±3; placeholders (UNIDENTIFIED, JOHN DOE, NAME WITHHELD / WITH HELD…) are never linked, and each build re-flags stored mentions that the current `isPlaceholder` rules catch (unlinking only those); everything fuzzier is a **suggestion** an investigator confirms or rejects. Wording rule everywhere: "named as suspect", never "offender"; no demographic scoring or prediction.
 
 **Edge Functions** (deploy: `bunx supabase functions deploy <name> --project-ref <ref> --use-api` after `bunx supabase login`):
 
 - `embed-incidents` — service role only (checks the JWT `role` claim; gateway verifies the signature). Embeds up to `limit` (≤25, default 5 — Edge Functions have a per-request CPU budget) incidents with `embedding is null`; returns `{ embedded, remaining }`.
-- `case-assistant` — signed-in users with `/investigations` (person tools only with `/persons`). Body `{ question, investigationId?, history? }`. Tools: `search_incidents`, `semantic_search` (embeds the query with gte-small → `match_incidents`), `get_incident`, `get_case`, `similar_incidents`, `find_person`, `get_person`. Up to 5 tool rounds; each tool result is masked and capped at 4,000 chars (free tier ≈ 8K tokens/min). Masking: names of everyone on the returned incidents (full name and first name + surname, optional middle initials) → `P<person id>`; surname-only mentions are not caught, so enable Groq Zero Data Retention. Returns `{ answer, model, tools, people }` where `people` (token → name) is included only for `/persons` users. Logs every call to `ai_requests`. Secrets: `GROQ_API_KEY` (required), `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`.
+- `case-assistant` — signed-in users with `/investigations` (person tools only with `/persons`). Body `{ question, investigationId?, history? }`. Tools: `search_incidents`, `semantic_search` (embeds the query with gte-small → `match_incidents`), `get_incident`, `get_case`, `similar_incidents`, `find_person`, `get_person`. Up to 5 tool rounds, then one final turn with `tool_choice: none` so it answers from what it found; a P-token passed to `find_person` is routed to `get_person`; each tool result is masked and capped at 4,000 chars (free tier ≈ 8K tokens/min). Masking: names of everyone on the returned incidents (full name and first name + surname, optional middle initials) → `P<person id>`; surname-only mentions are not caught, so enable Groq Zero Data Retention. Returns `{ answer, model, tools, people }` where `people` (token → name) is included only for `/persons` users. Logs every call to `ai_requests`. Secrets: `GROQ_API_KEY` (required), `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`.
 
 ## Environment Variables
 

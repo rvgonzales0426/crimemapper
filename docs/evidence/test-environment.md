@@ -38,7 +38,7 @@ the items marked **[confirm]**.
 | ---- | ----- |
 | Platform | Supabase (hosted), **free tier** |
 | Database | PostgreSQL with PostGIS and pgvector |
-| Project region | **[confirm: Supabase dashboard → Project Settings → General → Region]** |
+| Project region | ap-southeast-1, Southeast Asia (Singapore) |
 | Access path | Requests go through Supabase's Cloudflare edge (Hong Kong edge observed on 2026-12-01) |
 | Query time limits | Default role timeout; 15 s on `incidents_kde_grid`, `incidents_patrol_zones`, `persons_search`, `person_match_candidates` |
 | Data volume | 1,628 incident records (2023–2025), 2,816 persons, 3,640 parsed person mentions |

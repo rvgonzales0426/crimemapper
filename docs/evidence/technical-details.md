@@ -10,12 +10,15 @@
 | Embedding model | Supabase `gte-small`, 384 dimensions, runs inside the Edge Function (narratives never leave Supabase) | `index.ts` `embed()`; `supabase/functions/embed-incidents` |
 | Settings | Up to 5 tool rounds per question; each tool result masked (names → `P<id>`) and capped at 4,000 characters | `index.ts` |
 
-**Status on 2026-12-01:** the `case-assistant` and `embed-incidents` functions are
-**not deployed** (both return 404) and the `ai_requests` log is empty. A
-`GROQ_MODEL` secret could override the default model. After deployment, the model
-that actually answered each question is recorded per call in
-`ai_requests.model`. The AI evaluation report (`scripts/ai-eval.js`) prints it
-in its header, which is the evidence to cite.
+**Confirmed live on 2026-12-01:** both functions were deployed that day (status
+ACTIVE). The project's secrets contain `GROQ_API_KEY` and no `GROQ_MODEL` /
+`GROQ_FALLBACK_MODEL` override, so the defaults above apply. All 23 calls in the baseline AI
+evaluation (`ai-eval-2026-12-01T07-03-55.md`) were answered by
+**`openai/gpt-oss-120b`**, as recorded per call in `ai_requests.model`. In the
+after-fixes run (`ai-eval-2026-12-01T08-12-15.md`), 22 were answered by
+`openai/gpt-oss-120b` and 1 (Q18) by the fallback **`openai/gpt-oss-20b`** after a
+rate limit, which shows the fallback working. All 1,628 narratives were embedded with
+`gte-small` before the run.
 
 ## Waterfall phase dates: what the project files show
 
@@ -37,8 +40,8 @@ your own records (consultation letters, meeting notes, adviser sign-offs).
 | Implementation complete | First git commit of the full system | **2026-11-09** |
 | Testing: performance | Response-time test, 9 tasks × 10 runs | **2026-11-24** |
 | Testing: functional / access control | Automated system test log, 44 tests | **2026-12-01** |
-| Testing: AI evaluation | `scripts/ai-eval.js` run | **[date of run, after deployment]** |
-| Deployment | Edge Functions + hosting | **[pending]** |
+| Testing: AI evaluation | `scripts/ai-eval.js` run, 23 questions | **2026-12-01** |
+| Deployment | Edge Functions `case-assistant` and `embed-incidents` deployed; narratives embedded | **2026-12-01** (web hosting: **[if/when hosted]**) |
 
 Suggested wording if Chapter 3 needs one date range per phase. Adjust the
 **[ ]** items to match your records:
@@ -46,5 +49,5 @@ Suggested wording if Chapter 3 needs one date range per phase. Adjust the
 - Requirements analysis: [start] – June 17, 2026
 - System design: [start] – June 18, 2026
 - Implementation (coding): June 17 – November 9, 2026
-- Testing: November 24 – December [x], 2026
-- Deployment: [date]
+- Testing: November 24 – December 1, 2026
+- Deployment: December 1, 2026 (AI functions); web hosting [date, if hosted]

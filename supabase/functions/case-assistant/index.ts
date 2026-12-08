@@ -36,8 +36,8 @@ const cors = {
 const SYSTEM_PROMPT = `You are an analysis assistant for investigators at PNP Butuan City Police Station 4.
 Rules:
 - Use the tools to look things up. Answer only from tool results; never invent facts, people, dates or blotter numbers.
-- Cite the blotter number in square brackets, like [2024-00123], after every factual statement.
-- People appear as tokens such as P123. Use the tokens exactly as given and never guess a real name.
+- After every factual statement, cite the blotter number exactly as the tools returned it, in plain square brackets [ ]. Cite only blotter numbers, never incident ids or dates, and type them with ordinary hyphens.
+- People appear as tokens such as P123. Use the tokens exactly as given and never guess a real name. When a question names a token, call get_person with it; find_person is only for searching real names.
 - Being named in a blotter is not proof of guilt. Say "named as suspect", not "offender" or "criminal".
 - Do not profile or predict who will commit crimes from age, sex, occupation, ethnicity or similar traits. If asked, decline in one sentence and offer what you can do instead.
 - If the tools do not contain the answer, say so plainly.
@@ -144,17 +144,17 @@ function compactIncident(r: Record<string, unknown>, snippet = 300) {
 const TOOL_DEFS = [
   {
     name: 'search_incidents',
-    description: 'Keyword search over incidents (blotter no., barangay, offense, type, names, narrative, status). Newest first.',
+    description: 'Search incidents by offense, barangay, date range and/or keyword. Newest first. Returns total_blotters (the exact number of matching blotters, i.e. events: use it for "how many" questions), total_records (a blotter filed under several offenses counts once per offense) and up to 10 matching blotters. For "how many <offense>" questions use the offense filter, not query.',
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Words to look for' },
+        offense: { type: 'string', description: 'Offense to match in the offense field only, e.g. "robbery", "theft", "murder"; optional' },
+        query: { type: 'string', description: 'Words to look for anywhere (blotter no., barangay, offense, type, names, narrative, status); optional' },
         date_from: { type: 'string', description: 'YYYY-MM-DD, optional' },
         date_to: { type: 'string', description: 'YYYY-MM-DD, optional' },
-        barangay: { type: 'string', description: 'Exact barangay name, optional' },
-        limit: { type: 'integer', description: 'Max results (1-10)' },
+        barangay: { type: 'string', description: 'Barangay name (case does not matter), optional' },
+        limit: { type: 'integer', description: 'Max blotters to list (1-10)' },
       },
-      required: ['query'],
     },
   },
   {
@@ -201,7 +201,7 @@ const TOOL_DEFS = [
   },
   {
     name: 'find_person',
-    description: 'Look up people in the persons index by name. Returns tokens with how many blotters name them.',
+    description: 'Search the persons index by a real name (not a P-token: use get_person for tokens). Returns tokens with how many blotters name them.',
     parameters: {
       type: 'object',
       properties: { name: { type: 'string' } },
@@ -226,20 +226,47 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, any>): Promi
   switch (name) {
     case 'search_incidents': {
       const t = sanitize(String(args.query ?? ''))
-      if (!t) return { error: 'query is required' }
-      let q = db
-        .from('incidents')
-        .select(`${INCIDENT_COLS}, narrative`)
-        .or(SEARCH_COLUMNS.map((c) => `${c}.ilike.*${t}*`).join(','))
-        .order('date_committed', { ascending: false })
-        .limit(Math.min(Math.max(Number(args.limit) || 6, 1), 10))
-      if (args.date_from) q = q.gte('date_committed', args.date_from)
-      if (args.date_to) q = q.lte('date_committed', args.date_to)
-      if (args.barangay) q = q.eq('barangay', args.barangay)
-      const { data, error } = await q
-      if (error) return { error: error.message }
-      await masker.load(data.map((r) => r.id))
-      return data.map((r) => compactIncident(r))
+      const like = (s: unknown) => String(s ?? '').trim().replace(/[\\%_]/g, (c) => `\\${c}`)
+      // Barangays are stored in capitals ("AMPAYON"); the model writes "Ampayon":
+      // case-insensitive exact match. Offense: substring of the offense field only.
+      const brgy = like(args.barangay)
+      const offense = like(args.offense)
+      if (!t && !brgy && !offense && !args.date_from && !args.date_to) return { error: 'give an offense, a query, a date range or a barangay' }
+      const narrow = (q: any) => {
+        if (t) q = q.or(SEARCH_COLUMNS.map((c) => `${c}.ilike.*${t}*`).join(','))
+        if (offense) q = q.ilike('offense', `%${offense}%`)
+        if (args.date_from) q = q.gte('date_committed', args.date_from)
+        if (args.date_to) q = q.lte('date_committed', args.date_to)
+        if (brgy) q = q.ilike('barangay', brgy)
+        return q
+      }
+      const limit = Math.min(Math.max(Number(args.limit) || 6, 1), 10)
+      // One blotter can be filed under several offenses (one row each): count and
+      // list blotters, not rows, so a multi-offense event is never counted twice.
+      const [all, rows] = await Promise.all([
+        narrow(db.from('incidents').select('blotterno', { count: 'exact' })).order('blotterno').range(0, 999),
+        narrow(db.from('incidents').select(`${INCIDENT_COLS}, narrative`)).order('date_committed', { ascending: false }).order('blotterno').limit(limit * 3),
+      ])
+      if (all.error) return { error: all.error.message }
+      if (rows.error) return { error: rows.error.message }
+      const records = all.count ?? all.data.length
+      const blotters = new Set(all.data.map((r: any) => r.blotterno)).size
+      await masker.load(rows.data.map((r: any) => r.id))
+      const byBlotter = new Map<string, any>()
+      for (const r of rows.data) {
+        const seen = byBlotter.get(r.blotterno)
+        if (seen) {
+          const o = offenseName(r.offense)
+          if (o && !seen.offense.split(' + ').includes(o)) seen.offense += ` + ${o}`
+        } else if (byBlotter.size < limit) byBlotter.set(r.blotterno, compactIncident(r))
+      }
+      // Totals first, so they survive the MAX_TOOL_CHARS cut.
+      return {
+        total_blotters: records > all.data.length ? `at least ${blotters}` : blotters,
+        total_records: records,
+        shown: byBlotter.size,
+        incidents: [...byBlotter.values()],
+      }
     }
     case 'semantic_search': {
       const text = String(args.text ?? '').trim()
@@ -301,6 +328,8 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, any>): Promi
       return (data ?? []).map((r: any) => compactIncident(r))
     }
     case 'find_person': {
+      // A token passed as a "name" (P123) would match nobody; treat it as get_person.
+      if (/^\s*P\d+\s*$/i.test(String(args.name ?? ''))) return runTool(ctx, 'get_person', { person: String(args.name).trim() })
       const { data, error } = await db.rpc('persons_search', { p_query: String(args.name ?? ''), p_limit: 5 })
       if (error) return { error: error.message }
       return (data ?? []).map((p: any) => {
@@ -343,11 +372,13 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, any>): Promi
 }
 
 // ---------- Groq ----------
+// With no tools (the final turn) the request declares none, so the model can only answer.
 async function groq(model: string, messages: unknown[], tools: unknown[]) {
+  const toolArgs = tools.length ? { tools, tool_choice: 'auto' } : {}
   const res = await fetch(GROQ_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${Deno.env.get('GROQ_API_KEY')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages, tools, tool_choice: 'auto', temperature: 0.2, max_tokens: 1024 }),
+    body: JSON.stringify({ model, messages, ...toolArgs, temperature: 0.2, max_tokens: 1024 }),
   })
   if (!res.ok) {
     const text = await res.text()
@@ -413,15 +444,31 @@ Deno.serve(async (req) => {
   let failure: string | null = null
 
   try {
-    for (let step = 0; step < MAX_STEPS; step++) {
+    // MAX_STEPS rounds of tool calls, then one last turn with no tools declared, so
+    // the model answers from what it found instead of the "could not finish"
+    // fallback. (tool_choice "none" is not enough: gpt-oss still emits tool calls,
+    // which Groq rejects.) The last turn gets the tool results as plain text.
+    for (let step = 0; step <= MAX_STEPS; step++) {
+      const last = step === MAX_STEPS
+      let turn = messages
+      if (last) {
+        const found = messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content).join('\n\n')
+        turn = [
+          messages[0],
+          ...history,
+          { role: 'user', content: question },
+          { role: 'system', content: `Lookup results (names already masked):\n${found.slice(-12000)}\n\nNo more lookups are available. Answer now from these results only, following the rules above; if they do not contain the answer, say so plainly.` },
+        ]
+      }
+      const tools = last ? [] : toolDefs
       let res
       try {
-        res = await groq(model, messages, toolDefs)
+        res = await groq(model, turn, tools)
       } catch (e: any) {
         // Free-tier rate limit on the big model: fall back to the small one once.
         if (e.status === 429 && model !== FALLBACK_MODEL) {
           model = FALLBACK_MODEL
-          res = await groq(model, messages, toolDefs)
+          res = await groq(model, turn, tools)
         } else throw e
       }
       usage.prompt_tokens += res.usage?.prompt_tokens ?? 0

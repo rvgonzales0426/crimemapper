@@ -33,3 +33,6 @@ dist-ssr
 
 # App screenshots show real names from blotters; kept local for the thesis only
 docs/screenshots/
+
+# Supabase CLI local state (project link, version cache)
+supabase/.temp/

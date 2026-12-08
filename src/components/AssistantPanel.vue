@@ -8,7 +8,8 @@ import { useInvestigationsStore } from '../stores/investigations'
 import { titleName } from '../stores/persons'
 
 // "Ask AI" panel. Answers come back with person tokens (P123) and blotter
-// citations ([2024-00123]); both are rendered as links, never as raw HTML.
+// citations ([<blotter no.>]); both are rendered as links, and **bold** as <strong>,
+// never as raw HTML.
 const props = defineProps({
   investigationId: { type: Number, default: null },
 })
@@ -50,19 +51,40 @@ watch(
   }
 )
 
-// Split an answer into text / person / citation parts.
-function parts(msg) {
+// The model sometimes types blotter numbers with typographic hyphens (U+2011)
+// and cites in 【】; normalise so citations match real blotter numbers.
+const clean = (s) => String(s ?? '').replace(/[‐-―−]/g, '-').replace(/【/g, '[').replace(/】/g, ']')
+
+// Person tokens and [blotter] citations inside one run of text.
+function tokenize(text, msg, bold) {
   const out = []
   const re = /\b(P\d+)\b|\[([^\]\n]{3,40})\]/g
   let last = 0
   let m
-  while ((m = re.exec(msg.content))) {
-    if (m.index > last) out.push({ type: 'text', text: msg.content.slice(last, m.index) })
-    if (m[1]) out.push({ type: 'person', token: m[1], id: Number(m[1].slice(1)), name: msg.people?.[m[1]] })
-    else out.push({ type: 'cite', blotter: m[2] })
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push({ type: 'text', text: text.slice(last, m.index), bold })
+    if (m[1]) out.push({ type: 'person', token: m[1], id: Number(m[1].slice(1)), name: msg.people?.[m[1]], bold })
+    else out.push({ type: 'cite', blotter: m[2], bold })
     last = re.lastIndex
   }
-  if (last < msg.content.length) out.push({ type: 'text', text: msg.content.slice(last) })
+  if (last < text.length) out.push({ type: 'text', text: text.slice(last), bold })
+  return out
+}
+
+// Split an answer into text / person / citation parts; **bold** runs keep a flag
+// instead of showing the asterisks. Rendered as elements, never as raw HTML.
+function parts(msg) {
+  const content = clean(msg.content)
+  const out = []
+  const boldRe = /\*\*([^*\n]+?)\*\*/g
+  let last = 0
+  let m
+  while ((m = boldRe.exec(content))) {
+    if (m.index > last) out.push(...tokenize(content.slice(last, m.index), msg, false))
+    out.push(...tokenize(m[1], msg, true))
+    last = boldRe.lastIndex
+  }
+  if (last < content.length) out.push(...tokenize(content.slice(last), msg, false))
   return out
 }
 
@@ -74,7 +96,7 @@ function openBlotter(blotter) {
 
 // Save an answer to the case timeline, with names filled in (the note stays in Supabase).
 async function saveAsNote(msg, i) {
-  const body = msg.content.replace(/\b(P\d+)\b/g, (t) =>
+  const body = clean(msg.content).replace(/\*\*/g, '').replace(/\b(P\d+)\b/g, (t) =>
     msg.people?.[t] ? `${titleName(msg.people[t])} (${t})` : t
   )
   try {
@@ -105,7 +127,8 @@ async function saveAsNote(msg, i) {
         <template v-if="m.role === 'assistant' && !m.error">
           <p class="body">
             <template v-for="(p, j) in parts(m)" :key="j">
-              <span v-if="p.type === 'text'">{{ p.text }}</span>
+              <strong v-if="p.type === 'text' && p.bold">{{ p.text }}</strong>
+              <span v-else-if="p.type === 'text'">{{ p.text }}</span>
               <RouterLink
                 v-else-if="p.type === 'person' && p.name && auth.canAccess('/persons')"
                 :to="{ name: 'person', params: { id: p.id } }"
@@ -240,6 +263,11 @@ h3 {
 .body {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.body strong {
+  font-weight: 600;
+  color: var(--text);
 }
 
 .person {

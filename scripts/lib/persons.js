@@ -73,8 +73,12 @@ export function normalizeName(name) {
   return { norm, suffix }
 }
 
+// Withheld names (protected victims, e.g. VAWC / child-abuse cases) are written
+// many ways: "NAME WITHHELD", "NAME WITH HELD", "TRUE NAME WITHHELD", "WITHELD".
+const WITHHELD = /\b(WITH ?HELD|WITHELD|CONFIDENTIAL|ANONYMOUS|NOT DISCLOSED)\b/
+
 export function isPlaceholder(norm) {
-  return PLACEHOLDER_NAMES.has(norm) || /^(UNIDENTIFIED|UNKNOWN)\b/.test(norm)
+  return PLACEHOLDER_NAMES.has(norm) || /^(UNIDENTIFIED|UNKNOWN)\b/.test(norm) || WITHHELD.test(norm)
 }
 
 // "JUAN DELA CRUZ @ JUNJUN" / "JUAN DELA CRUZ ALIAS JUNJUN" / 'JUAN "JUNJUN" DELA CRUZ'
