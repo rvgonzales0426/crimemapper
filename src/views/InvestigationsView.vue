@@ -49,9 +49,6 @@ async function createCase() {
     creating.value = false
   }
 }
-
-const fmtDate = (s) =>
-  s ? new Date(s).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'
 </script>
 
 <template>
@@ -126,7 +123,6 @@ const fmtDate = (s) =>
             <th>Lead</th>
             <th class="num">Incidents</th>
             <th class="num">Notes</th>
-            <th>Last activity</th>
           </tr>
         </thead>
         <tbody :class="{ stale: listLoading }">
@@ -144,10 +140,9 @@ const fmtDate = (s) =>
             <td>{{ c.lead || '—' }}</td>
             <td class="num">{{ c.incidentCount ?? '—' }}</td>
             <td class="num">{{ c.noteCount ?? '—' }}</td>
-            <td class="muted">{{ fmtDate(c.updatedAt) }}</td>
           </tr>
           <tr v-if="!list.length && !listLoading">
-            <td colspan="8" class="empty">
+            <td colspan="7" class="empty">
               <template v-if="listFilters.status || listFilters.search">No investigations match.</template>
               <template v-else>
                 No investigations yet. Start one with <strong>+ New investigation</strong>, or from an incident's detail
@@ -353,11 +348,6 @@ tbody.stale {
 
 .num {
   text-align: right;
-}
-
-.muted {
-  color: var(--text-muted);
-  white-space: nowrap;
 }
 
 .empty {
