@@ -82,8 +82,6 @@ async function saveEdit(user) {
   editing.value = null
 }
 
-const fmtDate = (s) => new Date(s).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })
-
 // ---------- Roles ----------
 const userCount = (roleId) => users.value.filter((u) => u.roleId === roleId).length
 
@@ -177,7 +175,6 @@ async function addRole() {
             <th>Badge no.</th>
             <th>Role</th>
             <th>Status</th>
-            <th>Joined</th>
             <th></th>
           </tr>
         </thead>
@@ -190,7 +187,7 @@ async function addRole() {
               </td>
               <td><input v-model="editing.rank" class="cell-input short" placeholder="e.g. PCpl" /></td>
               <td><input v-model="editing.badgeNo" class="cell-input short" placeholder="Badge" /></td>
-              <td colspan="3" class="muted">Editing details…</td>
+              <td colspan="2" class="muted">Editing details…</td>
               <td class="actions">
                 <button class="btn small primary" :disabled="saving[u.id]" @click="saveEdit(u)">Save</button>
                 <button class="btn small" @click="editing = null">Cancel</button>
@@ -228,14 +225,13 @@ async function addRole() {
                   {{ u.active ? 'Active' : 'Deactivated' }}
                 </button>
               </td>
-              <td class="muted">{{ fmtDate(u.createdAt) }}</td>
               <td class="actions">
                 <button class="btn small" @click="startEdit(u)">Edit</button>
               </td>
             </template>
           </tr>
           <tr v-if="!filteredUsers.length">
-            <td colspan="7" class="muted empty">No users match.</td>
+            <td colspan="6" class="muted empty">No users match.</td>
           </tr>
         </tbody>
       </table>
