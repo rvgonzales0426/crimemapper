@@ -24,10 +24,16 @@ const userFilter = ref('all') // all | pending | active | inactive
 const userSearch = ref('')
 const pendingCount = computed(() => users.value.filter((u) => !u.roleId).length)
 
+// Accounts made by scripts/ai-eval.js and the deployment smoke tests (timestamped
+// @crimemapper.test addresses) are kept, deactivated, so the ai_requests audit log
+// stays attributed; they are hidden from the list unless searched for by email.
+const isScriptAccount = (u) => /^[a-z-]+-\d+@crimemapper\.test$/i.test(u.email ?? '')
+
 const filteredUsers = computed(() => {
   const q = userSearch.value.trim().toLowerCase()
   return users.value
     .filter((u) => {
+      if (isScriptAccount(u) && !(q && u.email.toLowerCase().includes(q))) return false
       if (userFilter.value === 'pending' && u.roleId) return false
       if (userFilter.value === 'active' && !(u.roleId && u.active)) return false
       if (userFilter.value === 'inactive' && u.active) return false
