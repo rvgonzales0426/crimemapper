@@ -4,6 +4,7 @@ import { useAuthStore } from '../stores/auth'
 // Route components load on demand (keeps the sign-in page light).
 const DashboardView = () => import('../views/DashboardView.vue')
 const IncidentsView = () => import('../views/IncidentsView.vue')
+const RecordIncidentView = () => import('../views/RecordIncidentView.vue')
 const HotspotMapView = () => import('../views/HotspotMapView.vue')
 const InvestigationsView = () => import('../views/InvestigationsView.vue')
 const InvestigationDetailView = () => import('../views/InvestigationDetailView.vue')
@@ -30,6 +31,12 @@ const routes = [
     name: 'incidents',
     component: IncidentsView,
     meta: { title: 'Incidents', page: '/incidents' },
+  },
+  {
+    path: '/incidents/new',
+    name: 'incident-new',
+    component: RecordIncidentView,
+    meta: { title: 'Record incident', page: '/incidents' },
   },
   {
     path: '/hotspot-map',

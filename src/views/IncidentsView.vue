@@ -188,6 +188,8 @@ const visibleDetailFields = computed(() =>
       <button v-if="hasActiveFilters" class="clear-btn" @click="clearFilters">
         Clear
       </button>
+
+      <RouterLink class="record-btn" :to="{ name: 'incident-new' }">+ Record incident</RouterLink>
     </div>
 
     <div class="result-count">
@@ -382,6 +384,23 @@ const visibleDetailFields = computed(() =>
 .clear-btn:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.record-btn {
+  margin-left: auto;
+  padding: 9px 14px;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.record-btn:hover {
+  filter: brightness(1.08);
 }
 
 .result-count {

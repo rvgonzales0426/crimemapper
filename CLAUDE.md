@@ -79,7 +79,8 @@ src/
     assistant.js        # case-assistant conversations, one thread per case (see Stores)
   views/                # Route-level pages
     DashboardView.vue       # KPIs (CCE/CSE), monthly trend, case status, top barangays/offenses, day x hour heatmap
-    IncidentsView.vue       # Searchable/filterable table + slide-in detail panel
+    IncidentsView.vue       # Searchable/filterable table + slide-in detail panel; "+ Record incident" button
+    RecordIncidentView.vue  # Record a new incident (one row per offense): blotter fields + click-to-pin Leaflet map; success -> "View on map" (/hotspot-map?incident=<id>)
     HotspotMapView.vue      # Leaflet map: incident points, PostGIS KDE heatmap (canvas), Knox near-repeat clusters, priority patrol zones; Patrol/Knox panels stack bottom-left in `.analysis-panels`
     InvestigationsView.vue  # Case list: status filter, search, new-case form
     InvestigationDetailView.vue # One case: status/priority/lead, summary, linked incidents (+map, search to link), notes + audit timeline
@@ -129,6 +130,7 @@ Defined in [src/router/index.js](src/router/index.js) (history mode, `createWebH
 | ---------------- | ----------------- | --------------------- | --------------- |
 | `/`              | `dashboard`       | `DashboardView`       | Dashboard       |
 | `/incidents`     | `incidents`       | `IncidentsView`       | Incidents       |
+| `/incidents/new` | `incident-new`    | `RecordIncidentView`  | Record incident (page `/incidents`) |
 | `/hotspot-map`   | `hotspot-map`     | `HotspotMapView`      | Hotspot Map     |
 | `/investigations`| `investigations`  | `InvestigationsView`  | Investigations  |
 | `/investigations/:id` | `investigation` | `InvestigationDetailView` (prop `id`) | Investigation (page `/investigations`) |
@@ -159,7 +161,10 @@ Setup-style Pinia store. Reads from the Supabase `incidents` table and exposes t
 - `fetchIncidents()` — paginated table query (`.range()` + `count: 'exact'`), ordered by `date_committed` desc.
 - `fetchMapIncidents()` — coordinates + key fields for the map; filtered, excludes null coords and any row with a `coord_flag` (missing / stacked default pin).
 - `fetchKde({ bandwidthM = 400, cellM = 150 })` — calls the `incidents_kde_grid` RPC with the current filters; fills `kdeCells`.
-- `fetchFilterOptions()` — distinct `barangay` / `offense` / `case_status` values for the dropdowns, scanned across every row.
+- `fetchFilterOptions()` — distinct `barangay` / `offense` / `case_status` values for the dropdowns (plus `incidentTypes` / `offenseTypes` / `typesOfPlace` / `caseSolveTypes` as suggestions for the Record incident form), scanned across every row.
+- `createIncident(form)` — inserts one incident row (barangay and suspect/victim text upper-cased, solve type dropped while Under Investigation), maps `23505` to "already recorded under this offense", refreshes the filter options, returns the new id. The database sets `encoded_by` / `source` / `date_encoded` / station fields and re-validates (`record_incidents` migration).
+
+`HotspotMapView` reads `?incident=<id>`: it fetches that one row regardless of filters, draws it in its own `focus` pane (z-index 460) with a pulsing ring, zooms to it and opens its popup.
 - `setPage(p)` / `nextPage()` / `prevPage()` — pagination; refetch the table.
 - `applyFilters(patch)` — merge a filter patch, reset to page 1, refetch the table.
 - `resetFilters()` — clear all filters, reset to page 1, refetch.
@@ -240,6 +245,8 @@ Table: **`incidents`** (column names as stored in Postgres — `snake_case`).
 | `created_at`      | Row insertion timestamp (`now()`)                 |
 | `committed_at`    | `timestamptz` = `date_committed` + `time_committed` in Asia/Manila; auto-set by trigger; indexed. The single instant Knox needs. |
 | `coord_flag`      | `null` = usable location; `'missing'` = no coords; `'stacked'` = shares an exact coordinate with ≥10 others (a default pin, e.g. 54 rows at 9.006126,125.660995). Set by `refresh_coord_flags()`. |
+| `encoded_by`      | Profile that recorded the row in the app (trigger, from `auth.uid()`); null for imported rows |
+| `source`          | `'import'` (ingest.js) or `'app'` (recorded in Crime Mapper); set by trigger |
 
 ### Migrations ([supabase/migrations/](supabase/migrations/), apply in filename order)
 
@@ -262,6 +269,7 @@ Table: **`incidents`** (column names as stored in Postgres — `snake_case`).
 | `20261108100000_persons_index.sql` | **Persons index.** `pg_trgm`; new page **`/persons`** (roles constraint widened; added to admin + investigator with `roles_protect` briefly disabled). `persons` (display_name, name_norm (trigram-indexed), suffix, sex), `incident_persons` (one row per parsed person per incident row: role suspect/victim, raw, name/name_norm/suffix/alias, age, sex, status, occupation, placeholder, est_birth_year, source_hash, person_id, link_source auto/confirmed/split), `person_non_matches`, `person_events` (append-only audit: view/merge/split/not_same; admins read). `person_stats` view (security_invoker; counts over **distinct blotters**). Read RPCs (as caller): `persons_search(p_query, p_role, p_min_blotters, p_limit)`, `person_detail(p_id)` (mentions, associates, linked cases), `person_match_candidates(p_person, p_min_similarity 0.5, p_include_age_conflict, p_limit)` (trigram similarity, same sex, scored + evidence: age gap, shared barangays, shared associates; excludes rejected pairs). Write RPCs (security definer, check `can_access('/persons')`, audited): `merge_persons(keep, merge)`, `split_person_mention(mention)`, `mark_persons_not_same(a, b)`, `log_person_view(p_id)`. Clients have no direct write grants. |
 | `20261108110000_similar_incidents_ai.sql` | `incidents.embedding` → `vector(384)` + HNSW cosine index. `match_incidents(p_embedding, p_limit, p_category, p_exclude_blotter, p_min_similarity 0.5)` and `similar_incidents(p_incident, p_limit)` (same crime/traffic category, other blotters, one row per blotter; as caller). `ai_requests` (actor, investigation, question, answer, tools, model, tokens, error; written by `case-assistant` with the service role; admins read). |
 | `20261108120000_person_pairs.sql` | `person_pairs(person_a < person_b, similarity)`: similar-name pairs (pg_trgm-style trigram similarity >= 0.45, compatible sex) computed by `build-persons.js` on every build; cascades on person delete. `person_match_candidates` now reads these instead of a trigram self-join (which timed out on the global queue) and adds the evidence for the involved people only. A split-off record gets pairs on the next build. |
+| `20261209100000_record_incidents.sql` | **Record incidents from the app.** `incidents.encoded_by` (→ profiles) + `source` ('import' / 'app'). `incidents_before_insert_app` trigger (fires before `trg_set_geom` / `trg_set_committed_at`; skipped for the service role): forces `encoded_by = auth.uid()`, `source = 'app'`, `date_encoded = now()`, nulls `embedding` / `coord_flag`, defaults region / ppo / stn / municipal to this station, upper-cases barangay, defaults status to Under Investigation, and rejects missing blotter no. / offense / barangay / date committed, a future date, reported-before-committed, a missing pin, or a pin outside a box around Butuan. Insert policy on `can_access('/incidents')`; table-wide insert/update/delete revoked from anon/authenticated, and insert re-granted on the blotter columns only, so clients can add but never edit or delete. New rows get an embedding / persons links only when `embed-incidents.js` / `build-persons.js` next run. Applied by hand (the project has no migration history table). |
 
 Data is loaded by [ingest.js](ingest.js) from the `crime_data/` folder; after inserting it calls `refresh_coord_flags()`, `buildPersons()` and `embedIncidents()` (each failure is a warning with the command to re-run). Every RPC's `p_search` covers the same eight columns as the table search.
 

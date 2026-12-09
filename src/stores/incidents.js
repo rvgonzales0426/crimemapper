@@ -94,7 +94,15 @@ export const useIncidentsStore = defineStore('incidents', () => {
     offense: '',
     caseStatus: '',
   })
-  const filterOptions = ref({ barangays: [], offenses: [], caseStatuses: [] })
+  const filterOptions = ref({
+    barangays: [],
+    offenses: [],
+    caseStatuses: [],
+    incidentTypes: [],
+    offenseTypes: [],
+    typesOfPlace: [],
+    caseSolveTypes: [],
+  })
 
   // --- Map (all matching points, not paginated) ---
   const mapIncidents = ref([])
@@ -209,7 +217,10 @@ export const useIncidentsStore = defineStore('incidents', () => {
     let data
     try {
       data = await fetchAllRows(() =>
-        supabase.from(TABLE).select('id, barangay, offense, case_status').order('id')
+        supabase
+          .from(TABLE)
+          .select('id, barangay, offense, case_status, incident_type, offense_type, type_of_place, case_solve_type')
+          .order('id')
       )
     } catch (e) {
       error.value = e.message || String(e)
@@ -221,7 +232,51 @@ export const useIncidentsStore = defineStore('incidents', () => {
       barangays: uniq('barangay'),
       offenses: uniq('offense'),
       caseStatuses: uniq('case_status'),
+      // Suggestions for the Record incident form.
+      incidentTypes: uniq('incident_type'),
+      offenseTypes: uniq('offense_type'),
+      typesOfPlace: uniq('type_of_place'),
+      caseSolveTypes: uniq('case_solve_type'),
     }
+  }
+
+  // Record a new incident (one row per offense, like the imported blotters).
+  // The database sets who encoded it, when, and the station fields, and checks
+  // the required fields and that the pin is in Butuan; see the
+  // record_incidents migration. Returns the new row's id.
+  async function createIncident(f) {
+    const text = (v) => (v == null ? '' : String(v).trim()) || null
+    const caps = (v) => text(v)?.toUpperCase() ?? null
+    const row = {
+      blotterno: text(f.blotterno),
+      incident_type: text(f.incidentType),
+      offense: text(f.offense),
+      offense_type: text(f.offenseType),
+      modus: text(f.modus),
+      date_committed: text(f.dateCommitted),
+      time_committed: text(f.timeCommitted),
+      date_reported: text(f.dateReported),
+      time_reported: text(f.timeReported),
+      barangay: caps(f.barangay),
+      street: text(f.street),
+      type_of_place: text(f.typeOfPlace),
+      suspect_raw: caps(f.suspectRaw),
+      victim_raw: caps(f.victimRaw),
+      narrative: text(f.narrative),
+      case_status: text(f.caseStatus),
+      case_solve_type: f.caseStatus === 'Under Investigation' ? null : text(f.caseSolveType),
+      lat: f.lat,
+      lng: f.lng,
+    }
+    const { data, error: err } = await supabase.from(TABLE).insert(row).select('id').single()
+    if (err) {
+      if (err.code === '23505') throw new Error(`Blotter ${row.blotterno} is already recorded under this offense.`)
+      if (err.code === '42501') throw new Error('Your role is not allowed to record incidents.')
+      throw new Error(err.message)
+    }
+    // A new barangay / offense / place may now exist for the dropdowns.
+    fetchFilterOptions()
+    return data.id
   }
 
   // --- Pagination controls ---
@@ -282,6 +337,7 @@ export const useIncidentsStore = defineStore('incidents', () => {
     fetchMapIncidents,
     fetchKde,
     fetchFilterOptions,
+    createIncident,
     setPage,
     nextPage,
     prevPage,

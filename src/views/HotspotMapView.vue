@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import L from 'leaflet'
+import { supabase } from '../lib/supabase'
 import 'leaflet/dist/leaflet.css'
 import { storeToRefs } from 'pinia'
 import { useIncidentsStore } from '../stores/incidents'
@@ -75,6 +77,42 @@ function buildIncidentLayer(list) {
   }
   return group
 }
+
+// "View on map" after recording an incident: fetch that one record (whatever
+// the current filters) and highlight it with a pulsing ring.
+const route = useRoute()
+let focusMarker = null
+async function focusIncident(id) {
+  if (!map || !id) return
+  const { data } = await supabase
+    .from('incidents')
+    .select('id, blotterno, date_committed, barangay, offense, lat, lng')
+    .eq('id', id)
+    .maybeSingle()
+  if (!map || !data || data.lat == null || data.lng == null) return
+  if (focusMarker) map.removeLayer(focusMarker)
+  focusMarker = L.circleMarker([data.lat, data.lng], {
+    pane: 'focus',
+    radius: 12,
+    color: '#ffffff',
+    weight: 3,
+    fillColor: '#e85d04',
+    fillOpacity: 1,
+    className: 'focus-incident',
+  })
+    .bindPopup(
+      `<div class="incident-popup">
+        <strong>${esc(data.offense)}</strong>
+        <span>Blotter: ${esc(data.blotterno)}</span>
+        <span>Barangay ${esc(data.barangay)}</span>
+        <span>Committed: ${esc(data.date_committed)}</span>
+      </div>`
+    )
+    .addTo(map)
+  map.setView([data.lat, data.lng], 17)
+  focusMarker.openPopup()
+}
+watch(() => route.query.incident, focusIncident)
 
 // KDE colour ramp, low -> high density. Mirrored by the legend gradient.
 const KDE_RAMP = [
@@ -320,6 +358,8 @@ onMounted(() => {
   // Patrol zones draw above the overlay pane (incident points, 400) but below
   // markers/tooltips/popups.
   map.createPane('patrol').style.zIndex = 450
+  // A just-recorded incident (?incident=<id>) sits above everything but popups.
+  map.createPane('focus').style.zIndex = 460
 
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
@@ -332,6 +372,7 @@ onMounted(() => {
   rebuildKnox()
   rebuildPatrol()
   store.fetchMapIncidents()
+  focusIncident(route.query.incident)
   if (visible.heatmap) refreshKde()
   if (visible.knox) refreshKnox()
   if (visible.patrol) refreshPatrol()
@@ -580,6 +621,25 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
+/* Just-recorded incident: a ring that keeps pulsing outwards. */
+.focus-incident {
+  animation: focus-pulse 1.6s ease-out infinite;
+}
+@keyframes focus-pulse {
+  0% {
+    stroke-width: 3;
+    stroke-opacity: 1;
+  }
+  100% {
+    stroke-width: 16;
+    stroke-opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .focus-incident {
+    animation: none;
+  }
+}
 /* Popup styling (unscoped: Leaflet renders popups outside the component tree). */
 .leaflet-popup-content .incident-popup {
   display: flex;
